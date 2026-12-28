@@ -49,6 +49,17 @@ public class MainActivity extends Activity {
         button("Включить поверх всех приложений", v -> start());
         button("Выключить", v -> stopService(new Intent(this, OverlayService.class)));
 
+        TextView status = new TextView(this);
+        root.addView(status);
+        Handler ticker = new Handler(Looper.getMainLooper());
+        ticker.post(new Runnable() {
+            public void run() {
+                if (isDestroyed()) return;
+                status.setText("Shizuku: " + (Shizuku.pingBinder() ? "запущен" : "НЕ запущен")
+                        + "\n" + OverlayService.status);
+                ticker.postDelayed(this, 500);
+            }
+        });
         label("Проверь здесь:");
         EffectView preview = new EffectView(this);
         preview.setBackgroundColor(Color.BLACK);

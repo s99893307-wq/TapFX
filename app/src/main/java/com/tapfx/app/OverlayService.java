@@ -12,16 +12,21 @@ import android.widget.Toast;
 import java.io.*;
 import java.lang.Process;
 import java.lang.reflect.Method;
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.*;
 import rikka.shizuku.Shizuku;
 
 /** Держит прозрачное окно и читает сенсор через Shizuku. */
 public class OverlayService extends Service {
     static volatile boolean running;
+    static volatile String status = "Выключено";
+    private final List<Process> readers = new CopyOnWriteArrayList<>();
+    private final AtomicInteger touches = new AtomicInteger();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private EffectView view;
     private WindowManager wm;
-    private Process process;
     private volatile boolean stopped;
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -30,6 +35,7 @@ public class OverlayService extends Service {
         if (intent != null && "stop".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         if (running) return START_NOT_STICKY;
         running = true;
+        status = "Запускаюсь…";
 
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel("fx", "TapFX", NotificationManager.IMPORTANCE_LOW));
@@ -70,14 +76,15 @@ public class OverlayService extends Service {
             // Ищем сенсорный экран и его диапазон координат
             BufferedReader r = new BufferedReader(new InputStreamReader(shell("getevent -lp").getInputStream()));
             Pattern max = Pattern.compile("max (\\d+)");
-            String line, dev = null, touch = null;
-            int maxX = 0, maxY = 0, x = 0;
+            // Подходящих устройств может быть несколько (например, датчик у Samsung): читаем все
+            List<Touch> found = new ArrayList<>();
+            String line, dev = null;
+            int x = 0, y = 0;
             boolean direct = false;
-            int y = 0;
             while (true) {
                 line = r.readLine();
                 if (line == null || line.startsWith("add device")) {
-                    if (direct && x > 0 && y > 0 && touch == null) { touch = dev; maxX = x; maxY = y; }
+                    if (direct && x > 0 && y > 0) found.add(new Touch(dev, x, y));
                     if (line == null) break;
                     dev = line.substring(line.indexOf("/dev/"));
                     x = y = 0; direct = false;
@@ -88,10 +95,25 @@ public class OverlayService extends Service {
                 else if (line.contains("ABS_MT_POSITION_Y") && mt.find()) y = Integer.parseInt(mt.group(1));
                 else if (line.contains("INPUT_PROP_DIRECT")) direct = true;
             }
-            if (touch == null) throw new IOException("сенсорный экран не найден");
+            if (found.isEmpty()) throw new IOException("сенсорный экран не найден");
+            StringBuilder names = new StringBuilder();
+            for (Touch t : found) names.append(' ').append(t.path);
+            status = "Жду касаний. Устройства:" + names;
+            for (int n = 0; n < found.size(); n++) {
+                final Touch t = found.get(n);
+                final int base = n * 20;
+                new Thread(() -> readDevice(t, base)).start();
+            }
+        } catch (Exception e) {
+            fail(e);
+        }
+    }
 
+    private void readDevice(Touch t, int base) {
+        try {
             // Читаем сырые события: cat не буферизует вывод
-            process = shell("cat " + touch);
+            Process process = shell("cat " + t.path);
+            readers.add(process);
             if (stopped) { process.destroy(); return; }
             DataInputStream in = new DataInputStream(process.getInputStream());
             int size = Build.SUPPORTED_64_BIT_ABIS.length > 0 ? 24 : 16;
@@ -113,20 +135,33 @@ public class OverlayService extends Service {
                     for (int i = 0; i < slots.length; i++) {
                         Slot s = slots[i];
                         if (!s.fresh && !s.up && !s.moved) continue;
-                        final int id = i;
-                        final float nx = s.x / (float) maxX, ny = s.y / (float) maxY;
+                        final int id = base + i;
+                        final float nx = s.x / (float) t.maxX, ny = s.y / (float) t.maxY;
                         final boolean fresh = s.fresh, up = s.up;
+                        if (fresh) status = "Работает. Касаний: " + touches.incrementAndGet();
                         s.fresh = s.up = s.moved = false;
                         ui.post(() -> apply(id, nx, ny, fresh, up));
                     }
                 }
             }
         } catch (Exception e) {
-            if (!stopped) ui.post(() -> {
-                Toast.makeText(this, "TapFX: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                stopSelf();
-            });
+            fail(e);
         }
+    }
+
+    private void fail(Exception e) {
+        if (stopped) return;
+        Throwable c = e.getCause() != null ? e.getCause() : e;
+        status = "Ошибка: " + c;
+        ui.post(() -> {
+            Toast.makeText(this, "TapFX: " + c, Toast.LENGTH_LONG).show();
+            stopSelf();
+        });
+    }
+
+    private static class Touch {
+        final String path; final int maxX, maxY;
+        Touch(String path, int maxX, int maxY) { this.path = path; this.maxX = maxX; this.maxY = maxY; }
     }
 
     private static class Slot { int x, y; boolean fresh, up, moved; }
@@ -152,7 +187,8 @@ public class OverlayService extends Service {
     @Override public void onDestroy() {
         stopped = true;
         running = false;
-        if (process != null) process.destroy();
+        for (Process p : readers) p.destroy();
+        if (!status.startsWith("Ошибка")) status = "Выключено";
         if (view != null) { wm.removeView(view); view = null; }
         super.onDestroy();
     }
