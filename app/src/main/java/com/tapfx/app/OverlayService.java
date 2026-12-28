@@ -10,6 +10,7 @@ import android.os.*;
 import android.view.*;
 import android.widget.Toast;
 import java.io.*;
+import java.lang.Process;
 import java.lang.reflect.Method;
 import java.util.regex.*;
 import rikka.shizuku.Shizuku;
