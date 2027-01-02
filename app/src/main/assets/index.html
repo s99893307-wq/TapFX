@@ -10,6 +10,7 @@
 body{min-height:100vh;min-height:100dvh;color:#fff;font-family:-apple-system,system-ui,Roboto,sans-serif;background:linear-gradient(#1b3fb8 0%,#14257a 30%,#080c33 62%,#03051a 100%) fixed;user-select:none;-webkit-user-select:none}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 main{max-width:440px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 48px) 18px calc(env(safe-area-inset-bottom) + 120px)}
+canvas[hidden]{display:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -55,10 +56,17 @@ h2{font-size:14px;font-weight:500;letter-spacing:2px;color:#b7c3ef;margin:28px 0
 <div class="row" id="power-levels">
   <button data-level="0">Лёгкий</button><button data-level="1">Обычный</button><button data-level="2">Сильный</button>
 </div>
+<style>
+#over{width:100%;height:54px;margin-top:28px;border-radius:18px;background:#151a45;font-size:16px;font-weight:600}
+#over[aria-pressed=true]{background:#0a55ff;box-shadow:0 0 22px #0a55ffcc}
+html.overlay,html.overlay body{background:none!important}
+html.overlay main{display:none}
+</style>
 <section id="extras">
   <h2 id="extras-title">Детали снега</h2>
   <div class="row" id="extras-row"></div>
 </section>
+<button id="over" hidden>📱 Поверх всех приложений</button>
 </main>
 <canvas id="c"></canvas>
 <script>
@@ -71,6 +79,8 @@ stars:['звёзд',['moon','🌙 Луна'],['meteor','☄️ Метеоры'],
 fire:['огня',['sparks','🎇 Искры'],['smoke','💨 Дым'],['logs','🪵 Дрова']]};
 let FX=[],flash=0;
 try{Object.assign(S,JSON.parse(localStorage.getItem('fx')||'{}'))}catch(e){}
+const A=window.Android,OVER=location.hash==='#overlay';
+if(OVER)document.documentElement.className='overlay';
 const cv=$('#c'),g=cv.getContext('2d');
 let W,H,P=[],pile=[],plowX=-60,last=0;
 const R=(a,b)=>a+Math.random()*(b-a);
@@ -100,9 +110,9 @@ function draw(t){
         g.strokeStyle=`rgba(150,190,255,${.25+p.z*.45})`;g.lineWidth=p.z*1.6;g.beginPath();g.moveTo(p.x,p.y);g.lineTo(p.x-2.5,p.y-v*1.8);g.stroke();
       }else if(S.fx==='sakura'){
         p.y+=(.6+p.z)*k;p.x+=(Math.sin(p.a)*1.2+(S.wind?4:.4))*k;if(S.wind&&p.x>W+20)p.x=-20;
-        if(S.carpet&&p.y>H-6-p.z*22){if(FX.length<260)FX.push({x:p.x,y:p.y,a:p.a,z:p.z});P[i]=make();continue}
+        if(S.carpet&&p.y>H-6-p.z*22){if(FX.length<260)FX.push({x:p.x,y:p.y,a:p.a,z:p.z,s:p.s});P[i]=make();continue}
         g.save();g.translate(p.x,p.y);g.rotate(p.a*p.s);g.scale(1,.4+Math.abs(Math.cos(p.a*1.7))*.6);
-        const r=5+p.z*6;g.fillStyle=`rgba(255,${160+p.z*50|0},215,.9)`;g.beginPath();g.moveTo(0,r);g.bezierCurveTo(-r*1.3,0,-r*.5,-r*1.2,0,-r*.6);g.bezierCurveTo(r*.5,-r*1.2,r*1.3,0,0,r);g.fill();g.restore();
+        const r=5+p.z*6;g.fillStyle=tint(p);g.beginPath();g.ellipse(0,0,r*.55,r,0,0,7);g.fill();g.strokeStyle='rgba(255,120,180,.7)';g.lineWidth=1;g.stroke();g.restore();
       }else if(S.fx==='stars'){
         const o=Math.abs(Math.sin(p.a*(.5+p.z))),r=(1+p.z*3)*(.4+o*.6);
         g.fillStyle=`rgba(255,${235+p.s*20|0},190,${o})`;g.beginPath();
@@ -128,13 +138,13 @@ function snowExtras(t,k){
     g.save();g.translate(plowX,y);g.scale(-1,1);g.font='34px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';g.fillText('🚜',0,0);g.restore();
   }
   if(S.garland){
-    const top=8,n=Math.ceil(W/34),step=W/n,col=['#ff4d5e','#ffd23f','#3ee27b','#42b8ff','#d36bff'];
+    const top=OVER?34:8,n=Math.ceil(W/34),step=W/n,col=['#ff4d5e','#ffd23f','#3ee27b','#42b8ff','#d36bff'];
     g.strokeStyle='#2f7a55';g.lineWidth=2;g.beginPath();g.moveTo(0,top);for(let i=0;i<n;i++)g.quadraticCurveTo((i+.5)*step,top+18,(i+1)*step,top);g.stroke();
     for(let i=0;i<n;i++){const c=col[i%5];g.shadowColor=g.fillStyle=c;g.shadowBlur=(Math.sin(t/350+i*2)>0)?16:3;g.beginPath();g.ellipse((i+.5)*step,top+15,4,6,0,0,7);g.fill()}
     g.shadowBlur=0;
   }
 }
-function petal(x,y,r){g.beginPath();g.moveTo(x,y+r);g.bezierCurveTo(x-r*1.3,y,x-r*.5,y-r*1.2,x,y-r*.6);g.bezierCurveTo(x+r*.5,y-r*1.2,x+r*1.3,y,x,y+r);g.fill()}
+function tint(p){return p.s>0?'rgba(255,255,255,.95)':'rgba(255,150,200,.95)'}
 function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
 function extras(t,k){
   const f=S.fx;
@@ -143,10 +153,10 @@ function extras(t,k){
     if(S.glass)for(let i=0;i<28;i++){const x=(i*97.3)%W,y=(i*173.7+t*.004*(1+i%4))%H,r=2+i%4;dot(x,y,r,'rgba(160,200,255,.22)');dot(x-r*.3,y-r*.3,r*.3,'rgba(255,255,255,.8)')}
     if(S.bolt){if(Math.random()<.004*k){flash=1;P.boltX=R(40,W-40)}if(flash>0){g.fillStyle=`rgba(200,220,255,${flash*.3})`;g.fillRect(0,0,W,H);if(flash>.5){g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();let x=P.boltX;g.moveTo(x,0);for(let y=40;y<H*.55;y+=40){x+=Math.sin(y*P.boltX)*28;g.lineTo(x,y)}g.stroke()}flash-=.05*k}}
   }else if(f==='sakura'){
-    if(S.carpet){g.fillStyle='rgba(255,180,215,.9)';FX.forEach(p=>petal(p.x,p.y,4+p.z*4))}
+    if(S.carpet){FX.forEach(p=>{const r=4+p.z*4;g.fillStyle=tint(p);g.beginPath();g.ellipse(p.x,p.y,r,r*.55,Math.sin(p.a)*.5,0,7);g.fill();g.strokeStyle='rgba(255,120,180,.7)';g.lineWidth=1;g.stroke()})}
     if(S.branch){g.strokeStyle='#5a3a3a';g.lineCap='round';const line=(w,a)=>{g.lineWidth=w;g.beginPath();g.moveTo(a[0],a[1]);g.quadraticCurveTo(a[2],a[3],a[4],a[5]);g.stroke()};
       line(8,[W,30,W-80,20,W-170,62]);line(4,[W-75,33,W-100,70,W-95,100]);line(3,[W-120,42,W-150,20,W-190,18]);
-      [[170,62],[130,48],[75,33],[95,100],[190,18],[40,27],[88,70]].forEach(([dx,y],i)=>{const x=W-dx,sw=Math.sin(t/600+i)*2;g.fillStyle='#ffb3da';for(let j=0;j<5;j++){const q=j*1.2566;g.beginPath();g.arc(x+sw+Math.cos(q)*7,y+Math.sin(q)*7,6,0,7);g.fill()}dot(x+sw,y,3,'#ffe27a')})}
+      [[170,62],[130,48],[75,33],[95,100],[190,18],[40,27],[88,70]].forEach(([dx,y],i)=>{const x=W-dx,sw=Math.sin(t/600+i)*2;g.fillStyle=i%2?'#fff':'#ff9fd0';for(let j=0;j<5;j++){const q=j*1.2566;g.beginPath();g.ellipse(x+sw+Math.cos(q)*8,y+Math.sin(q)*8,8,5,q,0,7);g.fill()}dot(x+sw,y,3,'#ffe27a')})}
   }else if(f==='stars'){
     if(S.lines){g.strokeStyle='rgba(180,200,255,.28)';g.lineWidth=1;for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j];if(Math.hypot(a.x-b.x,a.y-b.y)<60){g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}}}
     if(S.moon){g.save();g.shadowColor='#fff3b0';g.shadowBlur=30;g.font='56px sans-serif';g.fillText('🌙',W-80,H-110);g.restore()}
@@ -166,11 +176,14 @@ function ui(){
   $('#extras-row').innerHTML=list.map(([id,label])=>`<button data-extra="${id}">${label}</button>`).join('');
   $$('[data-extra]').forEach(b=>b.setAttribute('aria-pressed',S[b.dataset.extra]));
   $('#ico').textContent=$(`[data-fx="${S.fx}"] span`).textContent;
+  if(OVER)return;
   try{localStorage.setItem('fx',JSON.stringify(S))}catch(e){}
+  if(A)A.save(JSON.stringify(S));
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset;
+  if(b.id==='over'){A.toggle(JSON.stringify(S));return}
   if(b.id==='power')S.on=!S.on;
   else if(d.fx){S.fx=d.fx;S.on=true}
   else if(d.level)S.level=+d.level;
@@ -178,7 +191,10 @@ document.addEventListener('click',e=>{
   ui();reset()
 });
 addEventListener('resize',()=>{const w=W;size();if(w!==W)reset()});
+function apply(o){Object.assign(S,o);ui();reset()}
 size();ui();reset();requestAnimationFrame(draw);
+if(A&&!OVER){$('#over').hidden=false;setInterval(()=>{const on=A.isOn();$('#over').setAttribute('aria-pressed',on);$('#over').textContent=on?'⏹ Выключить поверх приложений':'📱 Поверх всех приложений';cv.hidden=on},300)}
+if(OVER&&A)apply(JSON.parse(A.load()));
 </script>
 </body>
 </html>
